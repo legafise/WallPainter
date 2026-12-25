@@ -5,7 +5,8 @@
 //   shape  {id,type:'shape',kind:'line'|'arrow'|'rect'|'ellipse',c,w,fill,x1,y1,x2,y2}
 //   fill   {id,type:'fill',c,x,y}
 //   text   {id,type:'text',c,s,x,y,text}
-//   image  {id,type:'image',src,x,y,w,h}
+//   image  {id,type:'image',src,x,y,w,h,rot,crop,sharp}
+//          rot = 0|90|180|270 clockwise, crop = [x,y,w,h] fractions of the source, x..h = box on the wall
 const WP = (() => {
   const BG = '#000000';
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -72,6 +73,95 @@ const WP = (() => {
     g.stroke();
   }
 
+  // ---------- photo quality ----------
+  // Exact area averaging: every source pixel contributes, so thin lines don't break up
+  // the way they do with the browser's fast scaling.
+  function areaScale(src, sw, sh, dw, dh) {
+    const spans = (sn, dn) => {
+      const r = sn / dn, out = [];
+      for (let i = 0; i < dn; i++) {
+        const a = i * r, b = Math.min(sn, (i + 1) * r), first = Math.floor(a), last = Math.min(sn, Math.ceil(b - 1e-6));
+        const w = [];
+        for (let k = first; k < last; k++) w.push((Math.min(b, k + 1) - Math.max(a, k)) / (b - a));
+        out.push([first, w]);
+      }
+      return out;
+    };
+    const cols = spans(sw, dw), rows = spans(sh, dh);
+    const tmp = new Float32Array(dw * sh * 4), out = new Uint8ClampedArray(dw * dh * 4);
+    for (let y = 0; y < sh; y++) for (let x = 0; x < dw; x++) {
+      const first = cols[x][0], w = cols[x][1];
+      let r = 0, g = 0, b = 0, a = 0, k = (y * sw + first) * 4;
+      for (let i = 0; i < w.length; i++, k += 4) {
+        const q = w[i] * src[k + 3]; // premultiplied, so transparent PNGs get clean edges
+        r += src[k] * q; g += src[k + 1] * q; b += src[k + 2] * q; a += q;
+      }
+      const t = (y * dw + x) * 4;
+      tmp[t] = r; tmp[t + 1] = g; tmp[t + 2] = b; tmp[t + 3] = a;
+    }
+    for (let y = 0; y < dh; y++) {
+      const first = rows[y][0], w = rows[y][1];
+      for (let x = 0; x < dw; x++) {
+        let r = 0, g = 0, b = 0, a = 0, k = (first * dw + x) * 4;
+        for (let i = 0; i < w.length; i++, k += dw * 4) {
+          r += tmp[k] * w[i]; g += tmp[k + 1] * w[i]; b += tmp[k + 2] * w[i]; a += tmp[k + 3] * w[i];
+        }
+        const t = (y * dw + x) * 4;
+        if (a > 0) { out[t] = r / a; out[t + 1] = g / a; out[t + 2] = b / a; out[t + 3] = a; }
+      }
+    }
+    return out;
+  }
+
+  // "Crisp lines": sharpen, then darken midtones so thin lines stay visible on the wall.
+  function crispen(img) {
+    const { width: W, height: H, data: d } = img, s = new Uint8ClampedArray(d);
+    const curve = new Uint8ClampedArray(256);
+    for (let i = 0; i < 256; i++) curve[i] = i >= 248 ? 255 : 255 * Math.pow(i / 248, 1.7);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const k = (y * W + x) * 4;
+      const l = x ? k - 4 : k, r = x < W - 1 ? k + 4 : k, u = y ? k - W * 4 : k, b = y < H - 1 ? k + W * 4 : k;
+      for (let c = 0; c < 3; c++) {
+        const v = s[k + c] + 0.6 * (s[k + c] - (s[l + c] + s[r + c] + s[u + c] + s[b + c]) / 4);
+        d[k + c] = curve[v < 0 ? 0 : v > 255 ? 255 : Math.round(v)];
+      }
+    }
+  }
+
+  // Draws the cropped and rotated photo into the rectangle x,y,w,h of g.
+  function drawPhoto(g, im, o, x, y, w, h) {
+    const c = o.crop || [0, 0, 1, 1], rot = o.rot || 0, side = rot % 180 !== 0;
+    const nw = im.naturalWidth, nh = im.naturalHeight;
+    g.save();
+    g.translate(x + w / 2, y + h / 2); g.rotate(rot * Math.PI / 180);
+    const dw = side ? h : w, dh = side ? w : h;
+    g.drawImage(im, c[0] * nw, c[1] * nh, c[2] * nw, c[3] * nh, -dw / 2, -dh / 2, dw, dh);
+    g.restore();
+  }
+
+  function newCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+  // The photo resampled for exactly tw x th screen pixels.
+  function renderPhoto(im, o, tw, th) {
+    const c = o.crop || [0, 0, 1, 1], side = (o.rot || 0) % 180 !== 0;
+    let sw = Math.max(1, Math.round(c[2] * im.naturalWidth)), sh = Math.max(1, Math.round(c[3] * im.naturalHeight));
+    if (side) [sw, sh] = [sh, sw];
+    const out = newCanvas(tw, th), g = out.getContext('2d', { willReadFrequently: true });
+    if (tw <= sw && th <= sh) {
+      const full = newCanvas(sw, sh), f = full.getContext('2d', { willReadFrequently: true });
+      drawPhoto(f, im, o, 0, 0, sw, sh);
+      const res = new ImageData(areaScale(f.getImageData(0, 0, sw, sh).data, sw, sh, tw, th), tw, th);
+      full.width = full.height = 0; // release memory right away (iOS)
+      if (o.sharp) crispen(res);
+      g.putImageData(res, 0, 0);
+    } else {
+      g.imageSmoothingQuality = 'high';
+      drawPhoto(g, im, o, 0, 0, tw, th);
+      if (o.sharp) { const d = g.getImageData(0, 0, tw, th); crispen(d); g.putImageData(d, 0, 0); }
+    }
+    return out;
+  }
+
   class Board {
     constructor(base, live, laser) {
       this.base = base; this.live = live; this.laserC = laser;
@@ -80,6 +170,7 @@ const WP = (() => {
       this.zg = laser.getContext('2d');
       this.objs = []; this.byId = new Map(); this.active = new Set();
       this.imgs = new Map(); this.trails = new Map();
+      this.photos = new Map(); this.moving = new Map(); // finished photo renders; photos being dragged
       this.liveQueued = false; this.laserRunning = false; this.redrawQueued = false;
       this.onChange = null;
     }
@@ -127,10 +218,32 @@ const WP = (() => {
         String(o.text || '').split('\n').forEach((line, i) => g.fillText(line, o.x * W, o.y * H + i * px * 1.2));
       } else if (o.type === 'image') {
         const im = this.imgs.get(o.id);
-        if (im && im.complete && im.naturalWidth) g.drawImage(im, o.x * W, o.y * H, o.w * W, o.h * H);
+        if (im && im.complete && im.naturalWidth) this.drawImageObj(g, im, o);
       }
       g.restore();
     }
+
+    drawImageObj(g, im, o) {
+      // whole screen pixels: no second blur from half-pixel positions
+      const x = Math.round(o.x * this.W), y = Math.round(o.y * this.H);
+      const w = Math.max(1, Math.round(o.w * this.W)), h = Math.max(1, Math.round(o.h * this.H));
+      if (this.moving.has(o.id) || w * h > 9e6) {
+        g.imageSmoothingQuality = 'medium';
+        drawPhoto(g, im, o, x, y, w, h);
+        return;
+      }
+      const key = [w, h, o.rot || 0, o.crop || '', !!o.sharp].join('|');
+      let c = this.photos.get(o.id);
+      if (!c || c.key !== key) { c = { key, canvas: renderPhoto(im, o, w, h) }; this.photos.set(o.id, c); }
+      g.drawImage(c.canvas, x, y);
+    }
+
+    // fast drawing while a photo is dragged, full quality as soon as it rests
+    touchPhoto(id) {
+      clearTimeout(this.moving.get(id));
+      this.moving.set(id, setTimeout(() => { this.moving.delete(id); if (this.active.has(id)) this.queueLive(); else this.queueRedraw(); }, 200));
+    }
+    dropPhoto(id) { clearTimeout(this.moving.get(id)); this.moving.delete(id); this.photos.delete(id); }
 
     loadImage(o) {
       if (o.type !== 'image' || this.imgs.has(o.id)) return;
@@ -181,11 +294,13 @@ const WP = (() => {
     upd(id, props) {
       const o = this.byId.get(id); if (!o) return;
       Object.assign(o, props);
+      if (o.type === 'image') this.touchPhoto(id);
       if (this.active.has(id)) this.queueLive(); else this.queueRedraw();
     }
     end(id) {
       const o = this.byId.get(id); if (!o || !this.active.has(id)) return;
       this.active.delete(id);
+      clearTimeout(this.moving.get(id)); this.moving.delete(id);
       const last = this.objs[this.objs.length - 1] === o;
       if (last) { this.drawObj(this.bg, o); this.drawLive(); this.onChange && this.onChange(); }
       else this.redraw();
@@ -193,10 +308,11 @@ const WP = (() => {
     del(id) {
       const o = this.byId.get(id); if (!o) return;
       this.objs.splice(this.objs.indexOf(o), 1);
-      this.byId.delete(id); this.active.delete(id); this.imgs.delete(id);
+      this.byId.delete(id); this.active.delete(id); this.imgs.delete(id); this.dropPhoto(id);
       this.redraw();
     }
     reset(list) {
+      for (const o of this.objs) this.dropPhoto(o.id);
       this.objs = list || []; this.byId = new Map(); this.active = new Set(); this.imgs = new Map();
       for (const o of this.objs) { this.byId.set(o.id, o); this.loadImage(o); }
       this.redraw();
