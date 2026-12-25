@@ -1,11 +1,12 @@
-﻿# Builds WallPaint.apk without Gradle.
+﻿# Builds an app without Gradle: WallPaint.apk by default, ..\sketchapp calls it for Sketch.apk.
 # Android SDK: $env:ANDROID_HOME (default D:\Android\sdk); JDK 17: $env:JAVA_HOME.
+param([string]$App = $PSScriptRoot, [string]$Apk = 'WallPaint')
 $ErrorActionPreference = 'Stop'
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { 'D:\Android\sdk' }
 $bt = "$sdk\build-tools\36.0.0"
 $jar = "$sdk\platforms\android-36\android.jar"
 $jdk = if ($env:JAVA_HOME) { "$env:JAVA_HOME\bin" } else { 'C:\Program Files\Java\jdk-17\bin' }
-$here = $PSScriptRoot
+$here = $App
 $out = "$here\build"
 
 Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
@@ -26,12 +27,12 @@ if ($LASTEXITCODE) { throw 'd8 failed' }
 Push-Location "$out\dex"; & "$jdk\jar.exe" uf "$out\unsigned.apk" classes.dex; Pop-Location
 & "$bt\zipalign.exe" -f -p 4 "$out\unsigned.apk" "$out\aligned.apk"; if ($LASTEXITCODE) { throw 'zipalign failed' }
 
-$ks = "$here\debug.keystore"
+$ks = "$PSScriptRoot\debug.keystore"
 if (-not (Test-Path $ks)) {
   & "$jdk\keytool.exe" -genkeypair -keystore $ks -storepass android -keypass android -alias wallpaint `
     -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=WallPaint' | Out-Null
 }
-& "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:android --key-pass pass:android --out "$here\WallPaint.apk" "$out\aligned.apk"
+& "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:android --key-pass pass:android --out "$here\$Apk.apk" "$out\aligned.apk"
 if ($LASTEXITCODE) { throw 'apksigner failed' }
-Write-Host "OK: $here\WallPaint.apk"
+Write-Host "OK: $here\$Apk.apk"
 

@@ -30,6 +30,12 @@
   #board { position: absolute; background: #000; box-shadow: 0 0 0 1px #2a2a2e; }
   #board canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #placeBox { position: absolute; border: 2px dashed #0a84ff; pointer-events: none; display: none; border-radius: 2px; }
+  #placeBox i { position: absolute; width: 40px; height: 40px; margin: -20px; pointer-events: auto; touch-action: none; }
+  #placeBox i::after { content: ''; position: absolute; inset: 12px; border-radius: 4px; background: #fff; border: 2px solid #0a84ff; }
+  #placeBox i:hover::after { inset: 10px; }
+  #placeBox [data-h=nw] { left: 0; top: 0; cursor: nwse-resize; } #placeBox [data-h=se] { left: 100%; top: 100%; cursor: nwse-resize; }
+  #placeBox [data-h=ne] { left: 100%; top: 0; cursor: nesw-resize; } #placeBox [data-h=sw] { left: 0; top: 100%; cursor: nesw-resize; }
+  body.placing #stage { cursor: move; }
   #rotate { position: fixed; left: 0; right: 0; top: calc(14px + var(--st)); text-align: center; color: #666;
     font-size: 13px; pointer-events: none; display: none; }
 
@@ -109,6 +115,10 @@
   #placeBar .btn { padding: 0 14px; }
   #placeInfo { flex-basis: 100%; text-align: center; font-size: 13px; white-space: normal !important; }
   #placeBar .btn.on { background: #34c759; }
+  #placeSize { flex-basis: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #placeSize input { margin: 0; width: min(420px, 50vw); }
+  #placeSize b { min-width: 58px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #placeSize .btn { width: 42px; padding: 0; font-size: 22px; line-height: 1; }
   body.placing #tools { opacity: .3; pointer-events: none; }
   .btn { height: 42px; border-radius: 21px; border: 0; padding: 0 18px; font-weight: 600; background: var(--accent); color: #fff; white-space: nowrap; }
   .btn.gray { background: #3a3a3c; }
@@ -136,6 +146,26 @@
     background: #ff9f0a; color: #000; font-weight: 600; padding: 10px 18px; border-radius: 20px; display: none; white-space: nowrap; }
   #offline.show { display: block; }
 
+  /* ---------- computer with a mouse ---------- */
+  .pc-only { display: none; }
+  body.pc .pc-only { display: block; }
+  body.pc .phone-only { display: none !important; }
+  body.pc { --tb: 68px; --btn: 48px; }
+  body.pc button, body.pc .switch, body.pc .sw { cursor: pointer; }
+  body.pc .tb:hover:not(.on) { background: #2c2c2e; }
+  body.pc .tool:hover:not(.on), body.pc .item:hover { background: #3a3a3c; }
+  body.pc .btn:hover { filter: brightness(1.15); }
+  body.pc #stage { cursor: crosshair; }
+  body.pc.placing #stage { cursor: move; }
+  body.pc.viewer #stage { cursor: not-allowed; }
+  body.pc .panel { width: 340px; }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; color: var(--dim); font-size: 12.5px; margin-top: 14px; }
+  .keys b { color: #ddd; font-weight: 600; white-space: nowrap; }
+  #drop { position: fixed; inset: 10px; z-index: 40; border: 3px dashed var(--accent); border-radius: 18px; background: rgba(10,132,255,.18);
+    display: none; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; pointer-events: none; }
+  #drop.show { display: flex; }
+
+  @media (max-height: 520px) and (orientation: landscape) { #placeInfo { display: none; } #placeBar > div { padding: 5px 8px; gap: 5px 8px; } }
   @media (max-height: 370px) and (orientation: landscape) { :root { --btn: 38px; --gap: 4px; } .sep { margin: 0; } }
   @media (orientation: portrait) {
     #stage { left: var(--sl); right: var(--sr); top: var(--st); bottom: calc(var(--tb) + var(--sb)); }
@@ -153,19 +183,20 @@
 <body>
 <div id="stage"><div id="board">
   <canvas id="base"></canvas><canvas id="live"></canvas><canvas id="laser"></canvas>
-  <div id="placeBox"></div>
+  <div id="placeBox"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
 </div></div>
-<div id="rotate">Поверните телефон горизонтально: так удобнее рисовать</div>
+<div id="rotate" class="phone-only">Поверните телефон горизонтально: так удобнее рисовать</div>
 
 <div id="tools">
   <button class="tb holder-only" id="toolBtn" title="Инструменты"></button>
   <button class="tb holder-only" id="eraserBtn" title="Ластик"></button>
   <button class="tb holder-only" id="colorBtn" title="Цвет и толщина"><span class="ring"><i></i></span></button>
   <span class="sep"></span>
-  <button class="tb holder-only" id="undoBtn" title="Отменить"></button>
-  <button class="tb holder-only" id="redoBtn" title="Повторить"></button>
+  <button class="tb holder-only" id="undoBtn" title="Отменить (Ctrl+Z)"></button>
+  <button class="tb holder-only" id="redoBtn" title="Повторить (Ctrl+Y)"></button>
   <span class="sep"></span>
   <button class="tb holder-only" id="photoBtn" title="Фото"></button>
+  <button class="tb holder-only" id="moveBtn" title="Подвинуть или растянуть фото"></button>
   <button class="tb" id="moreBtn" title="Ещё"></button>
 </div>
 <input type="file" id="photoInput" accept="image/*" hidden>
@@ -197,11 +228,19 @@
   <button class="item" id="qrItem"></button>
   <button class="item" id="saveItem"></button>
   <button class="item danger holder-only" id="clearItem"></button>
-  <div class="note">Совет: в Safari нажмите «Поделиться → На экран „Домой“». Тогда страница откроется на весь экран, без адресной строки.</div>
+  <div class="note phone-only">Совет: в Safari нажмите «Поделиться → На экран „Домой“». Тогда страница откроется на весь экран, без адресной строки.</div>
+  <div class="pc-only"><div class="keys"><b>Ctrl+V</b><span>вставить картинку (или перетащите файл в окно)</span>
+    <b>V</b><span>подвинуть или растянуть фото, ещё можно дважды щёлкнуть по нему</span>
+    <b>Колесо</b><span>размер фото, с Shift точнее</span>
+    <b>Стрелки</b><span>сдвиг фото на 1 точку, с Shift на 10</span>
+    <b>+ и −</b><span>размер фото на 1%</span><b>R</b><span>повернуть фото</span>
+    <b>Enter</b><span>готово</span><b>Ctrl+Z / Ctrl+Y</b><span>отменить / повторить</span>
+    <b>B / E</b><span>кисть / ластик</span><b>[ и ]</b><span>толщина</span></div></div>
 </div>
 
 <div class="pill" id="viewer"><div><span id="viewerText">Сейчас рисует …</span><button class="btn" id="askBtn">✋ Попросить кисть</button></div></div>
 <div class="pill" id="placeBar"><div><span id="placeInfo"></span>
+  <div id="placeSize"><button class="btn gray" id="sizeMinus">−</button><input type="range" id="placeRange" min="0" max="1000" step="1"><button class="btn gray" id="sizePlus">+</button><b id="placePct"></b></div>
   <button class="btn gray" id="placeRot">Повернуть</button><button class="btn gray" id="placeMax">Максимум</button><button class="btn gray" id="placeSharp">Чётче</button>
   <button class="btn gray" id="placeDel">Убрать</button><button class="btn" id="placeOk">Готово</button></div></div>
 
@@ -223,6 +262,7 @@
   <div class="row"><button class="btn gray" id="textNo">Отмена</button><button class="btn" id="textYes">Добавить</button></div>
 </div></div>
 
+<div id="drop">Отпустите картинку, чтобы вывести её на стену</div>
 <div id="toast"></div>
 <div id="offline">Нет связи с приставкой — переподключаюсь…</div>
 
@@ -245,6 +285,7 @@
     undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
     redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
     photo: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+    move: '<path d="M12 2v20M2 12h20"/><path d="M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
     more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
     qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21h.01M17 21h4v-4"/>',
     save: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>',
@@ -277,6 +318,8 @@
   const board = new WP.Board($('base'), $('live'), $('laser'));
   const stage = $('stage'), boardEl = $('board');
   let aspect = 16 / 9, dpr = 1, boxCss = { w: 1, h: 1 };
+  const PC = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  document.body.classList.toggle('pc', PC);
   let myId = 0, isHolder = false, knownPen = false, online = false;
 
   // ---------- toast / confirm ----------
@@ -299,6 +342,7 @@
   $('undoBtn').innerHTML = SVG(IC.undo);
   $('redoBtn').innerHTML = SVG(IC.redo);
   $('photoBtn').innerHTML = SVG(IC.photo);
+  $('moveBtn').innerHTML = SVG(IC.move);
   $('moreBtn').innerHTML = SVG(IC.more);
   $('qrItem').innerHTML = SVG(IC.qr) + 'Показать QR-код на стене';
   $('saveItem').innerHTML = SVG(IC.save) + 'Сохранить картинку';
@@ -450,31 +494,41 @@
 
   // ---------- undo / redo (own actions) ----------
   const mine = [], redoStack = [];
+  const taps = []; // short brush marks, see dblclick
   function record(id) { mine.push(id); redoStack.length = 0; updateUndo(); }
+  // an entry is the id of an added object, or {id, before, after} for a moved photo
+  const alive = a => board.byId.has(a.id || a);
   function updateUndo() {
-    $('undoBtn').disabled = !mine.some(id => board.byId.has(id));
+    $('undoBtn').disabled = !mine.some(alive);
     $('redoBtn').disabled = !redoStack.length;
+    $('moveBtn').disabled = !board.objs.some(o => o.type === 'image');
   }
+  function sendPlace(id, props) { board.upd(id, props); conn.send({ t: 'upd', id, props }); }
   $('undoBtn').onclick = () => {
     while (mine.length) {
-      const id = mine.pop(), o = board.byId.get(id);
-      if (!o) continue;
-      redoStack.push(JSON.parse(JSON.stringify(o)));
-      board.del(id); conn.send({ t: 'del', id });
+      const a = mine.pop();
+      if (!alive(a)) continue;
+      if (a.id) { sendPlace(a.id, a.before); redoStack.push({ move: a }); break; }
+      redoStack.push(JSON.parse(JSON.stringify(board.byId.get(a))));
+      board.del(a); conn.send({ t: 'del', id: a });
       break;
     }
     updateUndo();
   };
   $('redoBtn').onclick = () => {
     const o = redoStack.pop(); if (!o) return;
-    board.add(o, true); conn.send({ t: 'add', obj: o }); conn.send({ t: 'end', id: o.id });
-    mine.push(o.id); updateUndo();
+    if (o.move) { if (alive(o.move)) { sendPlace(o.move.id, o.move.after); mine.push(o.move); } }
+    else { board.add(o, true); conn.send({ t: 'add', obj: o }); conn.send({ t: 'end', id: o.id }); mine.push(o.id); }
+    updateUndo();
   };
 
   // ---------- layout ----------
   function layout() {
     dpr = window.devicePixelRatio || 1;
-    const r = stage.getBoundingClientRect(), pad = 6;
+    // keep the photo's controls off the wall picture
+    const side = innerWidth > innerHeight;
+    stage.style.bottom = placing && side ? $('placeBar').firstElementChild.offsetHeight + 24 + 'px' : '';
+    const r = stage.getBoundingClientRect(), pad = placing ? 14 : 6;
     let w = r.width - pad * 2, h = w / aspect;
     if (h > r.height - pad * 2) { h = r.height - pad * 2; w = h * aspect; }
     w = Math.floor(w); h = Math.floor(h);
@@ -497,8 +551,11 @@
   }
   function nudge() { const b = $('viewer').firstElementChild; b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
 
+  stage.addEventListener('contextmenu', e => e.preventDefault());
   stage.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (e.button > 0) return;
+    if (document.activeElement) document.activeElement.blur();
     if (!isHolder) { nudge(); return; }
     if (!online) { toast('Нет связи с приставкой'); return; }
     try { stage.setPointerCapture(e.pointerId); } catch (x) {}
@@ -548,6 +605,8 @@
     const st = ptrs.get(e.pointerId); if (!st) return;
     flush(); ptrs.delete(e.pointerId);
     if (st.k === 'stroke') {
+      const o = board.byId.get(st.id);
+      if (o && o.pts.length < 3) { taps.push({ id: st.id, at: performance.now() }); if (taps.length > 4) taps.shift(); }
       board.end(st.id); conn.send({ t: 'end', id: st.id }); record(st.id);
     } else if (st.k === 'shape') {
       const o = board.byId.get(st.id);
@@ -557,7 +616,7 @@
     } else if (st.k === 'tap' && e.type === 'pointerup' && Math.hypot(e.clientX - st.x, e.clientY - st.y) < 12) {
       if (S.tool === 'fill') {
         const o = { id: newId(), type: 'fill', c: S.color, x: st.p[0], y: st.p[1] };
-        conn.send({ t: 'add', obj: o }); board.add(o, true); record(o.id);
+        conn.send({ t: 'add', obj: o }); board.add(o, true); record(o.id); taps.push({ id: o.id, at: performance.now() });
       } else if (S.tool === 'text') openText(st.p);
     }
   }
@@ -579,8 +638,7 @@
     if (placing && placing.dirty) {
       placing.dirty = false;
       const o = board.byId.get(placing.id);
-      if (o) conn.send({ t: 'upd', id: o.id, props: { x: o.x, y: o.y, w: o.w, h: o.h,
-        rot: o.rot, crop: o.crop, sharp: o.sharp } });
+      if (o) conn.send({ t: 'upd', id: o.id, props: placeOf(o) });
     }
   }
 
@@ -607,11 +665,36 @@
   };
 
   // ---------- photos ----------
-  let placing = null; // {id, dirty}
+  let placing = null; // {id, dirty, im, max, fresh, before}: fresh = not confirmed yet, before = where it was
   const gest = new Map(); let g0 = null;
   $('photoBtn').onclick = () => { closePanels(); $('photoInput').value = ''; $('photoInput').click(); };
-  $('photoInput').onchange = async () => {
-    const f = $('photoInput').files[0]; if (!f) return;
+  $('photoInput').onchange = () => { if ($('photoInput').files[0]) addPhoto($('photoInput').files[0]); };
+  const placeOf = o => ({ x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot || 0, crop: o.crop || [0, 0, 1, 1], sharp: !!o.sharp });
+  function startPlacing(o, im, fresh) {
+    Object.assign(o, placeOf(o));
+    placing = { id: o.id, dirty: false, im, max: false, fresh, before: placeOf(o) };
+    gest.clear(); g0 = null;
+    document.body.classList.add('placing');
+    $('placeDel').textContent = 'Удалить';
+    layout();
+  }
+  // topmost photo, or the topmost one under the point p
+  function findPhoto(p) {
+    for (let i = board.objs.length - 1; i >= 0; i--) {
+      const o = board.objs[i];
+      if (o.type === 'image' && (!p || (p[0] >= o.x && p[0] <= o.x + o.w && p[1] >= o.y && p[1] <= o.y + o.h))) return o;
+    }
+  }
+  function editPhoto(o) {
+    if (!o || !isHolder || !online) return;
+    const im = board.imgs.get(o.id);
+    if (!im || !im.naturalWidth) { toast('Фото ещё загружается'); return; }
+    closePanels(); startPlacing(o, im, false);
+  }
+  $('moveBtn').onclick = () => editPhoto(findPhoto());
+  async function addPhoto(f) {
+    if (!isHolder) { nudge(); return; }
+    if (placing) finishPlacing(true);
     toast('Загружаю фото…', 10000);
     try {
       const { src, im } = await readPhoto(f);
@@ -620,14 +703,12 @@
         rot: 0, crop: [0, 0, 1, 1], sharp: false };
       if (!conn.send({ t: 'add', obj: o })) { toast('Нет связи с приставкой'); return; }
       board.add(o);
-      placing = { id: o.id, dirty: false, im, max: false };
-      document.body.classList.add('placing');
-      updatePlaceBox();
-      toast('Двигайте фото пальцем, растягивайте двумя', 3000);
+      startPlacing(o, im, true);
+      toast(PC ? 'Тяните фото мышью, размер меняйте за углы или колесом' : 'Двигайте фото пальцем, растягивайте двумя', 3500);
     } catch (e) {
       toast('Не получилось открыть фото');
     }
-  };
+  }
   // The original file goes to the wall untouched. It is re-encoded only when it is too heavy
   // for the TV box or in a format its browser may not open.
   async function readPhoto(f) {
@@ -696,6 +777,96 @@
   };
   $('placeSharp').onclick = () => setPhoto({ sharp: !board.byId.get(placing.id).sharp });
 
+  // ---------- photo size ----------
+  const MIN = 0.03, MAX = 6; // longer side of the photo, in screens
+  const bound = o => { // a piece of the photo always stays on the wall
+    o.x = Math.min(0.97, Math.max(0.03 - o.w, o.x)); o.y = Math.min(0.97, Math.max(0.03 - o.h, o.y)); return o;
+  };
+  const partOf = o => Math.max(o.w, o.h);
+  // scales the photo by f; the point [ax, ay] of the wall stays where it is
+  function scalePhoto(f, ax, ay, from) {
+    const o = from || board.byId.get(placing.id); if (!o) return;
+    f = Math.max(MIN / partOf(o), Math.min(MAX / partOf(o), f));
+    if (ax === undefined) { ax = o.x + o.w / 2; ay = o.y + o.h / 2; }
+    placing.max = false;
+    setPhoto(bound({ x: ax + (o.x - ax) * f, y: ay + (o.y - ay) * f, w: o.w * f, h: o.h * f }));
+  }
+  const stepSize = d => scalePhoto(Math.max(0.01, (Math.round(partOf(board.byId.get(placing.id)) * 100) + d) / 100) / partOf(board.byId.get(placing.id)));
+  function holdable(btn, fn) { // repeats while pressed
+    let t; const stop = () => { clearTimeout(t); };
+    const run = ms => { if (!placing) return; fn(); t = setTimeout(() => run(60), ms); };
+    btn.addEventListener('pointerdown', e => { if (e.button > 0) return; stop(); run(400); });
+    for (const n of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(n, stop);
+  }
+  holdable($('sizeMinus'), () => stepSize(-1)); holdable($('sizePlus'), () => stepSize(1));
+  // the slider is logarithmic: small sizes get as much travel as big ones
+  $('placeRange').addEventListener('input', e => {
+    if (placing) scalePhoto(MIN * Math.pow(MAX / MIN, e.target.value / 1000) / partOf(board.byId.get(placing.id)));
+  });
+  $('placeRange').addEventListener('change', e => e.target.blur());
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (!placing || gest.size) return;
+    const d = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 33 : 1), p = norm(e, false);
+    scalePhoto(Math.exp(-d * (e.ctrlKey ? 0.01 : e.shiftKey ? 0.0001 : 0.0008)), p[0], p[1]);
+  }, { passive: false });
+  addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false }); // no page zoom
+  stage.addEventListener('dblclick', e => {
+    if (!PC || placing || !isHolder) return;
+    const o = findPhoto(norm(e)); if (!o) return;
+    // a double click with a brush leaves two dots: take them back
+    const now = performance.now();
+    while (mine.length && taps.length && taps[taps.length - 1].id === mine[mine.length - 1] && now - taps[taps.length - 1].at < 900) {
+      const id = taps.pop().id; mine.pop(); board.del(id); conn.send({ t: 'del', id });
+    }
+    updateUndo(); editPhoto(o);
+  });
+
+  // ---------- computer: drop, paste, keyboard ----------
+  const imageOf = dt => [...(dt && dt.files || [])].find(f => f.type.startsWith('image/'));
+  let dragT;
+  addEventListener('dragover', e => {
+    e.preventDefault(); $('drop').classList.add('show');
+    clearTimeout(dragT); dragT = setTimeout(() => $('drop').classList.remove('show'), 200);
+  });
+  addEventListener('drop', e => {
+    e.preventDefault(); $('drop').classList.remove('show');
+    const f = imageOf(e.dataTransfer); if (f) addPhoto(f); else toast('Это не картинка');
+  });
+  addEventListener('paste', e => { const f = imageOf(e.clipboardData); if (f) { e.preventDefault(); addPhoto(f); } });
+  addEventListener('keydown', e => { // e.code: works in any keyboard layout
+    if (document.querySelector('.modal.open') || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    const ctrl = e.ctrlKey || e.metaKey, k = e.code;
+    const stop = () => e.preventDefault();
+    if (k === 'Escape' && openName) { closePanels(); return; }
+    if (!isHolder || !online || ptrs.size || gest.size) return;
+    if (placing) {
+      const o = board.byId.get(placing.id); if (!o) return;
+      const n = e.shiftKey ? 10 : 1, dx = n / 1920, dy = dx * aspect;
+      const arrows = { ArrowLeft: [-dx, 0], ArrowRight: [dx, 0], ArrowUp: [0, -dy], ArrowDown: [0, dy] };
+      if (ctrl) { if (k === 'KeyZ') { stop(); placing.max = false; setPhoto(placing.before); } return; }
+      if (arrows[k]) { stop(); setPhoto(bound({ x: o.x + arrows[k][0], y: o.y + arrows[k][1], w: o.w, h: o.h })); }
+      else if (k === 'Equal' || k === 'NumpadAdd') { stop(); stepSize(1); }
+      else if (k === 'Minus' || k === 'NumpadSubtract') { stop(); stepSize(-1); }
+      else if (k === 'KeyR') $('placeRot').click();
+      else if (k === 'Delete') finishPlacing(false);
+      else if (k === 'Enter' || k === 'NumpadEnter' || k === 'Escape' || k === 'KeyV') { stop(); finishPlacing(true); }
+      return;
+    }
+    if (ctrl) {
+      if (k === 'KeyZ') { stop(); $(e.shiftKey ? 'redoBtn' : 'undoBtn').click(); }
+      else if (k === 'KeyY') { stop(); $('redoBtn').click(); }
+      return;
+    }
+    if (k === 'KeyV') $('moveBtn').click();
+    else if (k === 'KeyB') setTool('pen');
+    else if (k === 'KeyE') setTool('eraser');
+    else if ((k === 'BracketLeft' || k === 'BracketRight') && hasSize(S.tool)) {
+      const v = size(), d = Math.max(1, Math.round(v * 0.15));
+      setSize(Math.max(1, Math.min(120, k === 'BracketLeft' ? v - d : v + d)));
+    }
+  });
+
   function updatePlaceBox() {
     const box = $('placeBox'), o = placing && board.byId.get(placing.id);
     if (!o) { box.style.display = 'none'; return; }
@@ -703,8 +874,11 @@
       width: o.w * boxCss.w + 'px', height: o.h * boxCss.h + 'px' });
     $('placeSharp').classList.toggle('on', !!o.sharp);
     $('placeMax').classList.toggle('on', placing.max);
-    const part = Math.round(Math.max(o.w, o.h) * 100);
-    $('placeInfo').textContent = part >= 98 ? 'Максимум деталей. Размер на бумаге меняйте расстоянием до проектора'
+    const part = Math.round(partOf(o) * 100);
+    $('placePct').textContent = part + '%';
+    if (document.activeElement !== $('placeRange')) $('placeRange').value = Math.round(1000 * Math.log(partOf(o) / MIN) / Math.log(MAX / MIN));
+    $('placeInfo').textContent = part > 101 ? 'Фото больше экрана: видна только его часть'
+      : part >= 98 ? 'Максимум деталей. Размер на бумаге можно менять и расстоянием до проектора'
       : 'Фото занимает ' + part + '% экрана: чем крупнее, тем чётче';
   }
   function snapGesture() {
@@ -712,8 +886,31 @@
     const pts = [...gest.values()];
     g0 = { x: o.x, y: o.y, w: o.w, h: o.h, pts: pts.map(p => ({ ...p })) };
   }
-  function placeDown(e) { gest.set(e.pointerId, { cx: e.clientX, cy: e.clientY, n: norm(e, false) }); snapGesture(); }
+  function placeDown(e) {
+    const h = e.target.dataset && e.target.dataset.h, p = norm(e, false), o = board.byId.get(placing.id);
+    if (h && !gest.size && o) { // corner: the opposite one stays still
+      placing.corner = { id: e.pointerId, from: { x: o.x, y: o.y, w: o.w, h: o.h }, p,
+        ax: h[1] === 'w' ? o.x + o.w : o.x, ay: h[0] === 'n' ? o.y + o.h : o.y };
+      return;
+    }
+    if (placing.corner) return;
+    if (!gest.size && o && !(p[0] >= o.x && p[0] <= o.x + o.w && p[1] >= o.y && p[1] <= o.y + o.h)) {
+      const other = findPhoto(p); // a press on another photo switches to it
+      if (other && other.id !== o.id) { finishPlacing(true, true); editPhoto(other); if (!placing) return; }
+    }
+    placeGrab(e);
+  }
+  function placeGrab(e) { gest.set(e.pointerId, { cx: e.clientX, cy: e.clientY, n: norm(e, false) }); snapGesture(); }
   function placeMove(e) {
+    const c = placing.corner;
+    if (c) {
+      if (c.id !== e.pointerId) return;
+      const p = norm(e, false), k = aspect; // projection on the diagonal, in equal units
+      const vx = (c.p[0] - c.ax) * k, vy = c.p[1] - c.ay;
+      const f = ((p[0] - c.ax) * k * vx + (p[1] - c.ay) * vy) / (vx * vx + vy * vy || 1);
+      scalePhoto(Math.max(0.001, f), c.ax, c.ay, c.from);
+      return;
+    }
     if (!gest.has(e.pointerId)) return;
     e.preventDefault();
     gest.set(e.pointerId, { cx: e.clientX, cy: e.clientY, n: norm(e, false) });
@@ -726,26 +923,34 @@
     } else if (now.length >= 2 && g0.pts.length >= 2) {
       const d0 = Math.hypot(g0.pts[0].cx - g0.pts[1].cx, g0.pts[0].cy - g0.pts[1].cy) || 1;
       const d1 = Math.hypot(now[0].cx - now[1].cx, now[0].cy - now[1].cy);
-      const f = Math.max(0.05 / g0.w, Math.min(4 / g0.w, d1 / d0));
+      const f = Math.max(MIN / partOf(g0), Math.min(MAX / partOf(g0), d1 / d0));
       const m0 = [(g0.pts[0].n[0] + g0.pts[1].n[0]) / 2, (g0.pts[0].n[1] + g0.pts[1].n[1]) / 2];
       const m1 = [(now[0].n[0] + now[1].n[0]) / 2, (now[0].n[1] + now[1].n[1]) / 2];
       nw = g0.w * f; nh = g0.h * f;
       nx = m1[0] - (m0[0] - g0.x) * f;
       ny = m1[1] - (m0[1] - g0.y) * f;
     }
-    board.upd(placing.id, { x: nx, y: ny, w: nw, h: nh });
-    placing.dirty = true; if (now.length > 1) placing.max = false; updatePlaceBox(); schedule();
+    if (now.length > 1) placing.max = false;
+    setPhoto(bound({ x: nx, y: ny, w: nw, h: nh }));
   }
-  function placeUp(e) { gest.delete(e.pointerId); snapGesture(); }
-  function finishPlacing(keep) {
+  function placeUp(e) {
+    if (placing.corner) { if (placing.corner.id === e.pointerId) placing.corner = null; return; }
+    gest.delete(e.pointerId); snapGesture(); }
+  function finishPlacing(keep, quiet) {
     if (!placing) return;
     flush();
-    const id = placing.id;
-    if (keep) { board.end(id); conn.send({ t: 'end', id }); record(id); }
-    else { board.del(id); conn.send({ t: 'del', id }); }
+    const { id, fresh, before } = placing, o = board.byId.get(id);
+    if (!keep) {
+      if (!fresh && o) redoStack.push(JSON.parse(JSON.stringify(o))); // "redo" brings a deleted photo back
+      board.del(id); conn.send({ t: 'del', id });
+    } else if (fresh) { board.end(id); conn.send({ t: 'end', id }); record(id); }
+    else if (o && JSON.stringify(placeOf(o)) !== JSON.stringify(before)) record({ id, before, after: placeOf(o) });
+    stopPlacing();
+    if (keep && fresh && !quiet) toast(PC ? 'Готово! Чтобы снова изменить фото, щёлкните по нему дважды' : 'Готово! Изменить фото снова: кнопка со стрелками', 3500);
+  }
+  function stopPlacing() {
     placing = null; gest.clear(); g0 = null;
-    document.body.classList.remove('placing'); updatePlaceBox();
-    if (keep) toast('Готово! Теперь можно рисовать поверх фото');
+    document.body.classList.remove('placing'); layout(); updateUndo();
   }
   $('placeOk').onclick = () => finishPlacing(true);
   $('placeDel').onclick = () => finishPlacing(false);
@@ -798,10 +1003,10 @@
         case 'state':
           if (m.a && Math.abs(m.a - aspect) > 0.001) { aspect = m.a; layout(); }
           board.reset(m.objs);
-          if (placing && !board.byId.has(placing.id)) { placing = null; document.body.classList.remove('placing'); updatePlaceBox(); }
+          if (placing && !board.byId.has(placing.id)) stopPlacing();
           updateUndo(); break;
         case 'del': board.del(m.id); updateUndo(); break;
-        default: board.handle(m);
+        default: board.handle(m); if (m.t === 'add') updateUndo();
       }
     },
     st => {

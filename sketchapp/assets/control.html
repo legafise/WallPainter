@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<title>Эскиз на стену</title>
+<style>
+  :root { --acc: #0a84ff; --pan: #1c1c1e; --btn: #2c2c2e; --dim: #98989f; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #0b0b0d; color: #f2f2f7; overflow: hidden; overscroll-behavior: none;
+    font: 15px -apple-system, system-ui, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
+  body { display: flex; flex-direction: row; }
+  #stage { flex: 1; min-width: 0; min-height: 0; position: relative; touch-action: none; cursor: move; }
+  #wall { position: absolute; background: #000; box-shadow: 0 0 0 1px #333; }
+  #wall canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #box { position: absolute; border: 1px dashed #0a84ff; pointer-events: none; display: none; }
+  #box i { position: absolute; width: 40px; height: 40px; margin: -20px; pointer-events: auto; touch-action: none; }
+  #box i::after { content: ''; position: absolute; inset: 13px; border-radius: 4px; background: #fff; border: 2px solid var(--acc); }
+  #box [data-h=nw] { left: 0; top: 0; cursor: nwse-resize } #box [data-h=se] { left: 100%; top: 100%; cursor: nwse-resize }
+  #box [data-h=ne] { left: 100%; top: 0; cursor: nesw-resize } #box [data-h=sw] { left: 0; top: 100%; cursor: nesw-resize }
+  #panel { width: 320px; background: var(--pan); padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); overflow-y: auto; }
+  h2 { font-size: 13px; font-weight: 500; color: var(--dim); margin: 18px 2px 8px; }
+  button { font: inherit; color: inherit; border: 0; border-radius: 12px; background: var(--btn); min-height: 42px; padding: 0 12px; cursor: pointer; }
+  button.on { background: var(--acc); } button.main { background: var(--acc); font-weight: 600; width: 100%; min-height: 48px; }
+  button:disabled { opacity: .4; }
+  @media (hover: hover) { button:hover { filter: brightness(1.2); } }
+  .row { display: flex; gap: 8px; margin-top: 8px; } .row > button { flex: 1; } .row > button.sq { flex: 0 0 42px; font-size: 21px; padding: 0; }
+  .sl { display: grid; grid-template-columns: 1fr auto; margin-top: 10px; } .sl input { grid-column: 1 / 3; width: 100%; height: 30px; margin: 0; accent-color: var(--acc); }
+  .sl b { font-weight: 500; color: var(--dim); }
+  .num { display: flex; align-items: center; gap: 8px; margin-top: 8px; } .num span { flex: 1; }
+  .num input, .modal input { width: 90px; height: 42px; border: 0; border-radius: 12px; background: var(--btn); color: #fff; font: inherit; font-size: 16px; text-align: center; }
+  .note { font-size: 12.5px; color: var(--dim); line-height: 1.4; margin: 8px 2px 0; }
+  .art-only { display: none; } body.art .art-only { display: block; }
+  #empty { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; text-align: center; color: var(--dim); padding: 20px; pointer-events: none; }
+  #empty button { pointer-events: auto; width: auto; padding: 0 26px; color: #fff; } body.art #empty { display: none; }
+  #busy, .modal { position: fixed; inset: 0; z-index: 9; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; }
+  #busy.show, .modal.show { display: flex; }
+  #busy > div, .modal > div { background: var(--pan); border-radius: 18px; padding: 22px; width: min(340px, 90vw); text-align: center; }
+  #bar { height: 6px; border-radius: 3px; background: #3a3a3c; margin-top: 14px; overflow: hidden; } #bar i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .2s; }
+  #toast { position: fixed; z-index: 12; left: 50%; top: 14px; transform: translateX(-50%); background: #3a3a3c; padding: 10px 18px; border-radius: 20px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 92vw; text-align: center; }
+  #toast.show { opacity: 1; } #off { position: fixed; z-index: 11; left: 50%; bottom: 14px; transform: translateX(-50%); background: #ff9f0a; color: #000; font-weight: 600; padding: 10px 18px; border-radius: 20px; display: none; white-space: nowrap; }
+  #drop { position: fixed; inset: 10px; z-index: 10; border: 3px dashed var(--acc); border-radius: 18px; background: rgba(10,132,255,.2); display: none; align-items: center; justify-content: center; font-size: 24px; pointer-events: none; }
+  #drop.show { display: flex; }
+  @media (orientation: portrait) { body { flex-direction: column; } #stage { flex: 0 0 calc(56.25vw + 24px); } #panel { width: auto; flex: 1; } }
+  @media (max-height: 480px) and (orientation: landscape) { #panel { width: 270px; } }
+</style></head><body>
+<div id="stage"><div id="wall"><canvas id="cv"></canvas><div id="box"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+  <div id="empty"><div>Выберите чёрно-белый эскиз.<br>Линии и точки станут чёткими на любом размере.</div><button class="main" id="pick0">Выбрать фото</button></div></div>
+<div id="panel">
+  <button class="main" id="pick">Выбрать фото</button>
+  <div class="art-only">
+    <h2>Вид</h2>
+    <div class="row"><button data-mode="ink">Как в эскизе</button><button data-mode="line">Только контур</button></div>
+    <div class="row"><button id="light">Белым по чёрному</button><button id="flip">Зеркально</button></div>
+    <label class="sl"><span>Самая тонкая линия</span><b id="lwV"></b><input type="range" id="lw" min="1" max="8" step="0.5"></label>
+    <h2>Размер</h2>
+    <div class="row"><button id="fit">Во весь экран</button><button id="rot">Повернуть</button></div>
+    <div class="row"><button class="sq" id="minus">−</button><button id="pct" disabled></button><button class="sq" id="plus">+</button></div>
+    <div class="num" id="cmRow"><span>Высота на бумаге, см</span><input id="cm" inputmode="decimal" autocomplete="off"></div>
+    <div class="row"><button id="cal"></button></div>
+    <div class="row"><button id="marks">Метки по углам</button></div>
+    <div class="note">Метки: отметьте кресты на листе. Если он сдвинется, совместите их снова.</div>
+    <h2>Что считать линией</h2>
+    <div id="tune">
+      <label class="sl"><span>Бледные детали</span><b id="detailV"></b><input type="range" id="detail" min="0" max="100" step="5"></label>
+      <label class="sl"><span>Убирать мелкий мусор</span><b id="cleanV"></b><input type="range" id="clean" min="0" max="100" step="2"></label>
+    </div>
+    <div class="note" id="tuneNo">Чтобы менять детали, выберите фото заново: после обновления страницы исходника здесь нет.</div>
+    <h2>Ещё</h2>
+    <div class="row"><button id="svg">Скачать SVG</button><button id="del">Убрать</button></div>
+  </div>
+  <div class="row"><button id="qr">QR-код на стене</button></div>
+</div>
+<input type="file" id="file" accept="image/*" hidden>
+<div id="busy"><div><span>Превращаю фото в чёткие линии…</span><div id="bar"><i></i></div></div></div>
+<div class="modal" id="calBox"><div><div>На листе светится жёлтая линия. Измерьте её линейкой и впишите длину, см</div>
+  <div style="margin:14px 0"><input id="calIn" inputmode="decimal" autocomplete="off"></div><div class="row"><button id="calNo">Отмена</button><button class="on" id="calOk">Сохранить</button></div></div></div>
+<div id="drop">Отпустите картинку</div><div id="toast"></div><div id="off">Нет связи с приставкой, переподключаюсь…</div>
+<script src="draw.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id), stage = $('stage'), wall = $('wall'), cv = $('cv'), g = cv.getContext('2d');
+  let art = null, V = Object.assign({}, SK.VIEW), aspect = 16 / 9, css = { w: 1, h: 1 }, online = false, src = null;
+  let P = Object.assign({ detail: 50, clean: 12 }, JSON.parse(localStorage.sketch || '{}'));
+
+  let toastT; const toast = (t, ms) => { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), ms || 2600); };
+
+  // ---------- picture ----------
+  let queued = false, dirty = false;
+  function paint() { if (queued) return; queued = true; requestAnimationFrame(() => {
+    queued = false; if (dirty) { dirty = false; conn.send({ t: 'view', view: V }); }
+    SK.draw(g, cv.width, cv.height, art, V); ui();
+  }); }
+  function set(p) { Object.assign(V, p); const [w, h] = art ? SK.size(art, V) : [0, 0];
+    V.x = Math.min(0.97 + w / 2, Math.max(0.03 - w / 2, V.x)); const hh = h * aspect / 2; V.y = Math.min(0.97 + hh, Math.max(0.03 - hh, V.y));
+    dirty = true; paint(); }
+  function layout() {
+    const r = stage.getBoundingClientRect(), pad = 14; let w = r.width - 2 * pad, h = w / aspect;
+    if (h > r.height - 2 * pad) { h = r.height - 2 * pad; w = h * aspect; }
+    css = { w: Math.floor(w), h: Math.floor(h) };
+    Object.assign(wall.style, { width: css.w + 'px', height: css.h + 'px', left: (r.width - css.w) / 2 + 'px', top: (r.height - css.h) / 2 + 'px' });
+    const d = devicePixelRatio || 1; cv.width = Math.round(css.w * d); cv.height = Math.round(css.h * d); paint();
+  }
+  addEventListener('resize', () => setTimeout(layout, 60));
+  // `part` of the wall filled by the drawing
+  const part = () => { const [w, h] = SK.size(art, V); return Math.max(w, h * aspect); };
+  const cmHigh = () => art.box[3] * V.s * V.wall;
+  function ui() {
+    document.body.classList.toggle('art', !!art);
+    $('pick').textContent = art ? 'Другое фото' : 'Выбрать фото';
+    $('box').style.display = art ? 'block' : 'none'; if (!art) return;
+    const [w, h] = SK.size(art, V); Object.assign($('box').style, { left: (V.x - w / 2) * css.w + 'px', top: V.y * css.h - h * css.w / 2 + 'px', width: w * css.w + 'px', height: h * css.w + 'px' });
+    document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === V.mode));
+    for (const k of ['light', 'flip', 'marks']) $(k).classList.toggle('on', !!V[k]);
+    const v = (id, x, t) => { if (document.activeElement !== $(id)) $(id).value = x; if (t !== undefined) $(id + 'V').textContent = t; };
+    v('lw', V.lw, String(V.lw).replace('.', ',') + ' точки'); v('detail', P.detail, P.detail); v('clean', P.clean, P.clean);
+    $('pct').textContent = Math.round(part() * 100) + '% экрана';
+    $('cmRow').style.display = V.wall ? '' : 'none'; if (V.wall) v('cm', cmHigh().toFixed(1).replace('.', ','));
+    $('cal').textContent = V.wall ? 'Измерить заново' : 'Задать размер в сантиметрах';
+    $('tune').style.display = src ? '' : 'none'; $('tuneNo').style.display = src ? 'none' : '';
+  }
+  function scale(f, ax, ay, from) { // the wall point ax, ay stays in place
+    const o = from || V, cur = o.s, s = Math.min(8 / Math.max(art.box[2], art.box[3]), Math.max(0.02 / Math.max(art.box[2], art.box[3]), cur * f)); f = s / cur;
+    if (ax === undefined) { ax = o.x; ay = o.y; }
+    set({ s, x: ax + (o.x - ax) * f, y: ay + (o.y - ay) * f });
+  }
+  function fit() { // lies on its side when that gives the drawing more projector pixels
+    const b = art.box, m = 0.97, k = (w, h) => Math.min(m / w, m / aspect / h), a = k(b[2], b[3]), c = k(b[3], b[2]);
+    set({ x: 0.5, y: 0.5, rot: c > a ? 90 : 0, s: Math.max(a, c) });
+  }
+
+  // ---------- photo -> vector ----------
+  let worker, job = 0;
+  async function openFile(f) {
+    if (!f) return; if (!/^image\//.test(f.type)) return toast('Это не картинка');
+    const url = URL.createObjectURL(f);
+    try {
+      const im = new Image(); im.src = url; await im.decode();
+      const big = Math.max(im.naturalWidth, im.naturalHeight), k = Math.min(3, 2800 / big), w = Math.max(8, Math.round(im.naturalWidth * k)), h = Math.max(8, Math.round(im.naturalHeight * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true });
+      x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h);
+      const d = x.getImageData(0, 0, w, h).data, gray = new Uint8Array(w * h); c.width = c.height = 0;
+      for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = d[j] * 0.3 + d[j + 1] * 0.59 + d[j + 2] * 0.11;
+      let edge = 0, n = 0; for (let i = 0; i < w; i += 3) { edge += gray[i] + gray[(h - 1) * w + i]; n += 2; } for (let i = 0; i < h; i += 3) { edge += gray[i * w] + gray[i * w + w - 1]; n += 2; }
+      if (edge / n < 90) for (let i = 0; i < gray.length; i++) gray[i] = 255 - gray[i]; // white on black
+      src = { gray, w, h, name: f.name.replace(/\.[^.]+$/, '') }; if (big < 900) toast('Фото маленькое (' + big + ' точек): мелочи могли потеряться ещё в файле', 5000);
+      run(true);
+    } catch (e) { toast('Не получилось открыть фото'); } finally { URL.revokeObjectURL(url); }
+  }
+  function run(fresh) {
+    if (worker) worker.terminate(); worker = new Worker('vector.js'); const id = ++job;
+    if (fresh) { $('busy').classList.add('show'); $('bar').firstChild.style.width = '5%'; }
+    const end = () => { $('busy').classList.remove('show'); worker.terminate(); worker = null; };
+    worker.onerror = () => { end(); toast('Не получилось обработать фото'); };
+    worker.onmessage = e => {
+      const m = e.data; if (m.id !== job) return;
+      if (m.p) { $('bar').firstChild.style.width = m.p * 100 + '%'; return; }
+      end(); if (m.err) return toast(m.err === 'empty' ? 'Линий не нашлось. Прибавьте «Бледные детали»' : 'Не получилось обработать фото');
+      const old = art; art = m.art;
+      if (!conn.send({ t: 'art', art })) toast('Нет связи с приставкой');
+      if (fresh || !old) fit();
+      else { // same photo, other settings: every line stays where it was
+        const a = V.rot * Math.PI / 180, dx = (art.box[0] + art.box[2] / 2 - old.box[0] - old.box[2] / 2) * V.s * (V.flip ? -1 : 1), dy = (art.box[1] + art.box[3] / 2 - old.box[1] - old.box[3] / 2) * V.s;
+        set({ x: V.x + dx * Math.cos(a) - dy * Math.sin(a), y: V.y + (dx * Math.sin(a) + dy * Math.cos(a)) * aspect });
+      }
+    };
+    worker.postMessage({ id, gray: src.gray, w: src.w, h: src.h, opt: P });
+  }
+
+  // ---------- mouse and fingers ----------
+  const ptr = new Map(); let g0 = null, corner = null;
+  const pos = e => { const r = wall.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  const snap = () => { g0 = { x: V.x, y: V.y, s: V.s, p: [...ptr.values()] }; };
+  stage.addEventListener('contextmenu', e => e.preventDefault());
+  stage.addEventListener('pointerdown', e => {
+    if (!art || e.button > 0 || e.target.closest('button')) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur();
+    try { stage.setPointerCapture(e.pointerId); } catch (x) {}
+    const h = e.target.dataset && e.target.dataset.h, [w, hh] = SK.size(art, V);
+    if (h && !ptr.size) { corner = { id: e.pointerId, p: pos(e), from: { x: V.x, y: V.y, s: V.s }, ax: V.x + (h[1] === 'w' ? w / 2 : -w / 2), ay: V.y + (h[0] === 'n' ? hh : -hh) * aspect / 2 }; return; }
+    if (!corner) { ptr.set(e.pointerId, pos(e)); snap(); }
+  });
+  stage.addEventListener('pointermove', e => {
+    const p = pos(e);
+    if (corner && corner.id === e.pointerId) {
+      const c = corner, vx = (c.p[0] - c.ax) * aspect, vy = c.p[1] - c.ay;
+      return scale(Math.max(0.001, ((p[0] - c.ax) * aspect * vx + (p[1] - c.ay) * vy) / (vx * vx + vy * vy || 1)), c.ax, c.ay, c.from);
+    }
+    if (!ptr.has(e.pointerId)) return; ptr.set(e.pointerId, p);
+    const now = [...ptr.values()], a = g0.p;
+    if (now.length === 1) return set({ x: g0.x + p[0] - a[0][0], y: g0.y + p[1] - a[0][1] });
+    const dist = q => Math.hypot((q[0][0] - q[1][0]) * aspect, q[0][1] - q[1][1]) || 0.01, mid = q => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], m0 = mid(a), m1 = mid(now);
+    scale(dist(now) / dist(a), m0[0], m0[1], g0); set({ x: V.x + m1[0] - m0[0], y: V.y + m1[1] - m0[1] });
+  });
+  const up = e => { if (corner && corner.id === e.pointerId) corner = null; if (ptr.delete(e.pointerId)) snap(); };
+  stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+  stage.addEventListener('wheel', e => { e.preventDefault(); if (!art || ptr.size || corner) return; const p = pos(e), d = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 33 : 1); scale(Math.exp(-d * (e.ctrlKey ? 0.01 : e.shiftKey ? 0.0001 : 0.0008)), p[0], p[1]); }, { passive: false });
+  document.addEventListener('gesturestart', e => e.preventDefault());
+
+  // ---------- controls ----------
+  const pick = () => { $('file').value = ''; $('file').click(); };
+  $('pick').onclick = $('pick0').onclick = pick; $('file').onchange = () => openFile($('file').files[0]);
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => set({ mode: b.dataset.mode }));
+  for (const k of ['light', 'flip', 'marks']) $(k).onclick = () => set({ [k]: !V[k] });
+  $('lw').oninput = e => set({ lw: +e.target.value }); $('fit').onclick = fit; $('rot').onclick = () => set({ rot: (V.rot + 90) % 360 });
+  const step = d => scale((Math.round(part() * 100) + d) / 100 / part()); $('minus').onclick = () => step(-1); $('plus').onclick = () => step(1);
+  let tuneT; for (const k of ['detail', 'clean']) $(k).oninput = e => { P[k] = +e.target.value; $(k + 'V').textContent = P[k]; localStorage.sketch = JSON.stringify(P); clearTimeout(tuneT); tuneT = setTimeout(() => run(false), 250); };
+  const number = s => { const n = parseFloat(String(s).replace(',', '.')); return n > 0 && n < 2000 ? n : 0; };
+  $('cm').onchange = () => { const n = number($('cm').value); $('cm').blur(); if (n) scale(n / cmHigh()); else ui(); };
+  $('cm').onkeydown = $('calIn').onkeydown = e => { if (e.key === 'Enter') { if (e.target.id === 'cm') e.target.blur(); else $('calOk').click(); } };
+  $('cal').onclick = () => { $('calIn').value = ''; $('calBox').classList.add('show'); set({ cal: true }); $('calIn').focus(); };
+  const calEnd = p => { $('calBox').classList.remove('show'); set(Object.assign({ cal: false }, p)); };
+  $('calNo').onclick = () => calEnd(); $('calOk').onclick = () => { const n = number($('calIn').value); if (!n) return toast('Впишите длину в сантиметрах'); calEnd({ wall: n * 2 }); toast('Теперь размер можно задавать в сантиметрах'); };
+  $('del').onclick = () => { art = null; src = null; conn.send({ t: 'art', art: null }); paint(); };
+  $('qr').onclick = () => { conn.send({ t: 'hint' }); toast('QR-код на стене на 20 секунд'); };
+  $('svg').onclick = async () => {
+    const b = art.box, m = 20, lw = 3; let dots = ''; for (let i = 0; i < art.dots.length; i += 3) dots += '<circle cx="' + art.dots[i] + '" cy="' + art.dots[i + 1] + '" r="' + art.dots[i + 2] + '"/>';
+    const line = '<path fill="none" stroke="#000" stroke-width="' + lw + '" stroke-linecap="round" stroke-linejoin="round" d="';
+    const s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + [b[0] - m, b[1] - m, b[2] + 2 * m, b[3] + 2 * m].join(' ') + '">' + (V.mode === 'ink' ? '<path fill-rule="evenodd" d="' + art.ink + '"/>' : line + art.mass + '"/>') + line + art.lines + '"/>' + dots + '</svg>';
+    const name = (src ? src.name : 'eskiz') + '.svg', blob = new Blob([s], { type: 'image/svg+xml' }), file = new File([blob], name, { type: blob.type });
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) {} return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  };
+  const imageOf = t => [...(t && t.files || [])].find(f => /^image\//.test(f.type)); let dragT;
+  addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('show'); clearTimeout(dragT); dragT = setTimeout(() => $('drop').classList.remove('show'), 200); });
+  addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('show'); const f = imageOf(e.dataTransfer); if (f) openFile(f); else toast('Это не картинка'); });
+  addEventListener('paste', e => { const f = imageOf(e.clipboardData); if (f) openFile(f); });
+  addEventListener('keydown', e => {
+    if (!art || e.ctrlKey || e.metaKey || e.target.tagName === 'INPUT' || document.querySelector('.show.modal')) return;
+    const n = (e.shiftKey ? 10 : 1) / 1920, k = e.code, mv = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n * aspect], ArrowDown: [0, n * aspect] }[k];
+    if (mv) set({ x: V.x + mv[0], y: V.y + mv[1] }); else if (k === 'Equal' || k === 'NumpadAdd') step(1); else if (k === 'Minus' || k === 'NumpadSubtract') step(-1); else if (k === 'KeyR') $('rot').click(); else return;
+    e.preventDefault();
+  });
+  document.querySelectorAll('input[type=range]').forEach(r => r.addEventListener('change', () => r.blur()));
+
+  // ---------- network ----------
+  let offT;
+  const conn = SK.connect(() => ({ t: 'hello', role: 'phone' }), m => {
+    if (m.t === 'state') { aspect = m.a || aspect; art = m.art; V = Object.assign({}, SK.VIEW, m.view, { cal: false }); layout(); }
+    else if (m.t === 'aspect') { aspect = m.a; layout(); }
+    else if (m.t === 'art') { art = m.art; src = null; paint(); }
+    else if (m.t === 'view') { V = Object.assign({}, SK.VIEW, m.view); paint(); }
+  }, on => { online = on; clearTimeout(offT); if (on) $('off').style.display = 'none'; else offT = setTimeout(() => $('off').style.display = 'block', 1200); });
+  layout();
+})();
+</script></body></html>
